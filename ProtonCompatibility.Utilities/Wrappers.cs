@@ -57,7 +57,6 @@ public static class Wrappers
     /// Displays a console menu for selecting a compatibility tier and returns the selected tier as a string.
     /// </summary>
     /// <returns>the selected tier to normalize function inputs</returns>
-    /// testing changes
     static string FilterMode()
     {
         string[] searchType = ["Incompatible", "Bronze", "Silver", "Gold", "Platinum", "Compatible"];
