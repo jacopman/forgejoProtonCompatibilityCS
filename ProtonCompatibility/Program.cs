@@ -12,10 +12,10 @@ public class Program
     private static string? SteamApiKey;
     private static string? SteamId;
     private static bool? ShowExcluded = null;
-    private static bool? HideExcluded = null;
     private static string? FilterTier = null;
+    private static string? OutputFilePath = null;
 
-    static async Task<int> Main(string[] args)
+    static Task<int> Main(string[] args)
     {
         DotEnv.Load(options: new DotEnvOptions(probeForEnv: true));
         Option<string> ApiKey = new("--key")
@@ -30,22 +30,28 @@ public class Program
         {
             Description = "Filter the output to only include games with the specified ProtonDB compatibility tier. Valid values are: [\"Incompatible\", \"Bronze\", \"Silver\", \"Gold\", \"Platinum\", \"Compatible\"]. when this flag is provided, it bypasses Wrappers.filterMode."
         };
-        Option<bool> showExcludedGames = new("--show-excluded")
+        Option<bool?> showExcludedGames = new("--show-excluded")
         {
-            Description = "when this flag is present, the output will bypass the check to view games protondb had no data for and display them immediately."
+            Description = "when this flag is present, the output will bypass the check to view games protondb had no data for and either display them immediately or immediately exit the program.",
+            Arity = ArgumentArity.ExactlyOne,
         };
-        Option<bool> hideExcludedGames = new("--hide-excluded")
+        Option<string> outputFile = new("--output")
         {
-            Description = "when this flag is present, the output will bypass the check to view games protondb had no data for to exit the program immediately."
+            Description = "Write the final results to a file at the provided path. Example: --output ./compatibility.txt"
         };
-        RootCommand rootCommand = new("steam library proton compatibility tool");
-        rootCommand.Options.Add(ApiKey);
-        rootCommand.Options.Add(UserId);
-        rootCommand.Options.Add(TierFlag);
-        rootCommand.Options.Add(hideExcludedGames);
-        rootCommand.Options.Add(showExcludedGames);
-        ParseResult parseResult = rootCommand.Parse(args);
-        if (parseResult.Errors.Count == 0)
+        // Option<bool> hideExcludedGames = new("--hide-excluded")
+        // {
+        //     Description = "when this flag is present, the output will bypass the check to view games protondb had no data for to exit the program immediately."
+        // };
+        RootCommand rootCommand = new("steam library proton compatibility tool") {
+            ApiKey,
+            UserId,
+            TierFlag,
+            showExcludedGames,
+            outputFile
+        };
+
+        rootCommand.SetAction((ParseResult parseResult, CancellationToken cancellationToken) =>
         {
             // API Key parsing
             if (parseResult.GetValue(ApiKey) is string apiKey && !string.IsNullOrEmpty(apiKey)) SteamApiKey = apiKey;
@@ -54,30 +60,34 @@ public class Program
             if (parseResult.GetValue(UserId) is string id && !string.IsNullOrEmpty(id)) SteamId = id;
             else SteamId = Environment.GetEnvironmentVariable("SteamId");
 
-            // Extra Flag parsing
+            // Filter Tier parsing
             if (parseResult.GetValue(TierFlag) is string filterTier && !string.IsNullOrEmpty(filterTier)) FilterTier = filterTier;
             else FilterTier = null;
-            if (parseResult.GetValue(showExcludedGames) is bool showExcluded)
-                {
-                    if (showExcluded) ShowExcluded = true;
-                    else ShowExcluded = false;
-                }
-            else ShowExcluded = null;
-        }
-        else
-        {
-            Console.WriteLine("Error parsing command line arguments:");
-            foreach (var error in parseResult.Errors)
-            {
-                Console.WriteLine($"- {error.Message}");
-            }
-            return 1;
-        }
 
+            // Excluded Games visualization parsing
+            bool? ExcludedGamesValue = parseResult.GetValue(showExcludedGames);
+            if (ExcludedGamesValue == null) ShowExcluded = null;
+            else ShowExcluded = ExcludedGamesValue;
+
+            if (parseResult.GetValue(outputFile) is string outputPath && !string.IsNullOrWhiteSpace(outputPath)) OutputFilePath = outputPath;
+            else OutputFilePath = null;
+
+            return RunMainMethod(SteamApiKey, SteamId, FilterTier, ShowExcluded, OutputFilePath, cancellationToken);
+        });
+
+        return rootCommand.Parse(args).InvokeAsync();
+    }
+    public static async Task<int> RunMainMethod(string? keyValue, string? idValue, string? filterTierValue, bool? showExcludedValue, string? outputFilePath, CancellationToken cancellationToken)
+    {
         try
         {
-            await Wrappers.Main(SteamApiKey, SteamId, ShowExcluded, FilterTier);
+            await Wrappers.Main(keyValue, idValue, showExcludedValue, filterTierValue, outputFilePath, cancellationToken);
             return 0;
+        }
+        catch (OperationCanceledException)
+        {
+            Console.WriteLine("Operation was canceled.");
+            return 1;
         }
         catch (Exception ex)
         {
@@ -85,8 +95,4 @@ public class Program
             return 1;
         }
     }
-}
-class Help
-{
-    
 }
