@@ -8,7 +8,14 @@ namespace ProtonCompatibility;
 
 public class Program
 {
-    static int Main(string[] args)
+    // ___ CONFIGURATION ___
+    private static string? SteamApiKey;
+    private static string? SteamId;
+    private static bool? ShowExcluded = null;
+    private static bool? HideExcluded = null;
+    private static string? FilterTier = null;
+
+    static async Task<int> Main(string[] args)
     {
         DotEnv.Load(options: new DotEnvOptions(probeForEnv: true));
         Option<string> ApiKey = new("--key")
@@ -37,38 +44,46 @@ public class Program
         rootCommand.Options.Add(TierFlag);
         rootCommand.Options.Add(hideExcludedGames);
         rootCommand.Options.Add(showExcludedGames);
-
-        rootCommand.SetAction(parseResult =>
-        {
-            string? steamApiKey = parseResult.GetValue(ApiKey);
-            string? steamId = parseResult.GetValue(UserId);
-            string? filterTier = parseResult.GetValue(TierFlag);
-            bool? showExcluded = parseResult.GetValue(showExcludedGames);
-
-            if (string.IsNullOrWhiteSpace(steamApiKey))
-            {
-                steamApiKey = Environment.GetEnvironmentVariable("SteamApiKey");
-            }
-
-            if (string.IsNullOrWhiteSpace(steamId))
-            {
-                steamId = Environment.GetEnvironmentVariable("SteamId");
-            }
-
-            try
-            {
-                Wrappers.Main(steamApiKey, steamId, showExcluded, filterTier).GetAwaiter().GetResult();
-                return 0;
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"An error occurred: {ex.Message}");
-                return 1;
-            }
-        });
-
         ParseResult parseResult = rootCommand.Parse(args);
-        return parseResult.Invoke();
+        if (parseResult.Errors.Count == 0)
+        {
+            // API Key parsing
+            if (parseResult.GetValue(ApiKey) is string apiKey && !string.IsNullOrEmpty(apiKey)) SteamApiKey = apiKey;
+            else SteamApiKey = Environment.GetEnvironmentVariable("SteamApiKey");
+            // Steam Id parsing
+            if (parseResult.GetValue(UserId) is string id && !string.IsNullOrEmpty(id)) SteamId = id;
+            else SteamId = Environment.GetEnvironmentVariable("SteamId");
+
+            // Extra Flag parsing
+            if (parseResult.GetValue(TierFlag) is string filterTier && !string.IsNullOrEmpty(filterTier)) FilterTier = filterTier;
+            else FilterTier = null;
+            if (parseResult.GetValue(showExcludedGames) is bool showExcluded)
+                {
+                    if (showExcluded) ShowExcluded = true;
+                    else ShowExcluded = false;
+                }
+            else ShowExcluded = null;
+        }
+        else
+        {
+            Console.WriteLine("Error parsing command line arguments:");
+            foreach (var error in parseResult.Errors)
+            {
+                Console.WriteLine($"- {error.Message}");
+            }
+            return 1;
+        }
+
+        try
+        {
+            await Wrappers.Main(SteamApiKey, SteamId, ShowExcluded, FilterTier);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"An error occurred: {ex.Message}");
+            return 1;
+        }
     }
 }
 class Help

@@ -9,7 +9,7 @@ namespace ProtonCompatibility.Utilities;
 public static class Wrappers
 {
     /// <summary>
-    /// Provides a static instance of the IClientService interface, allowing for interaction with the ProtonDB API and filtering of Steam games based on their compatibility tier.
+    /// A static instance of the IClientService interface, allowing for interaction with the ProtonDB API and filtering of Steam games based on their compatibility tier.
     /// </summary>
     public static readonly IClientService _clientService = new ClientService(new HttpClient());
 
@@ -18,8 +18,10 @@ public static class Wrappers
     /// </summary>
     /// <param name="apiKey">The API key for authenticating with the ProtonDB API.</param>
     /// <param name="steamId">The Steam ID of the user whose library is to be retrieved.</param>
+    /// <param name="filterTier">The compatibility tier to filter the games by.</param>
+    /// <param name="showExcluded">A flag indicating whether to show excluded games.</param>
     /// <returns></returns>
-    public static async Task Main(string? apiKey, string? steamId)
+    public static async Task Main(string? apiKey, string? steamId, bool? showExcluded, string? filterTier = null)
     {
         if (string.IsNullOrEmpty(apiKey) || string.IsNullOrEmpty(steamId))
         {
@@ -29,7 +31,7 @@ public static class Wrappers
         Console.Clear();
 
         // selecting a tier to filter games by
-        string filterMode = FilterMode();
+        string filterMode = FilterMode(filterTier);
 
         Console.Write("Fetching your Steam library...");
         var library = await _clientService.GetSteamLibraryAsync(apiKey, steamId);
@@ -49,7 +51,7 @@ public static class Wrappers
         Console.Write($"Filtering games by {filterMode.ToUpper()} tier...");
         Console.WriteLine($" Found {filteredGamesTask.Result.Count} matching games.\n");
         // --- RESULTS ---
-        DisplayCompatibility(filteredGamesTask.Result, filterMode);
+        DisplayCompatibility(filteredGamesTask.Result, filterMode, showExcluded, hideExluded);
 
     }
 
@@ -57,12 +59,16 @@ public static class Wrappers
     /// Displays a console menu for selecting a compatibility tier and returns the selected tier as a string.
     /// </summary>
     /// <returns>the selected tier to normalize function inputs</returns>
-    static string FilterMode()
+    /// <param name="mode">The mode to filter by if it's been provided via cli flags.</param>
+    static string FilterMode(string? mode)
     {
-        string[] searchType = ["Incompatible", "Bronze", "Silver", "Gold", "Platinum", "Compatible"];
+        string[] searchType = ["incompatible", "bronze", "silver", "gold", "platinum", "compatible"];
         bool selected = false;
         int selectedOption = 0;
         string prompt = "Select a compatibility tier to search for (⌃ + ⌄ to navigate, Enter to select):";
+
+        if (!string.IsNullOrEmpty(mode) && searchType.Contains(mode.ToLower())) return mode;
+        
         while (!selected)
         {
             Console.Clear();
@@ -119,11 +125,7 @@ public static class Wrappers
             if (selectedKey.Equals("y", StringComparison.CurrentCultureIgnoreCase))
             {
                 validInput = true;
-                foreach (var (gameName, gameId) in Func.UnknownGames)
-                {
-                    Console.WriteLine($" - {gameName} (AppID: {gameId})");
-                    Task.Delay(100); // Add a small delay for better readability
-                }
+                DisplayUnknownGames();
             }
             else if (selectedKey.Equals("n", StringComparison.CurrentCultureIgnoreCase))
             {
@@ -138,12 +140,23 @@ public static class Wrappers
         }
     }
 
+    private static void DisplayUnknownGames()
+    {
+        foreach (var (gameName, gameId) in Func.UnknownGames)
+        {
+            Console.WriteLine($" - {gameName} (AppID: {gameId})");
+            Task.Delay(100); // Add a small delay for better readability
+        }
+    }
+
     /// <summary>
     /// Displays a list of games filtered by the specified compatibility tier, along with their AppIDs and a total count of games found for that tier.
     /// </summary>
     /// <param name="games">The list of games to display.</param>
     /// <param name="tierFilter">The compatibility tier to filter by.</param>
-    private static void DisplayCompatibility(List<GameInfo> games, string tierFilter)
+    /// <param name="showExcluded">A boolean value indicating whether to show excluded games.</param>
+    /// <param name="hideExluded">A boolean value indicating whether to hide excluded games.</param>
+    private static void DisplayCompatibility(List<GameInfo> games, string tierFilter, bool? showExcluded, bool? hideExluded = null)
     {
         Console.WriteLine("\n" + new string('=', 40));
         Console.WriteLine($"{tierFilter.ToUpper()} GAMES LIST ");
@@ -162,6 +175,8 @@ public static class Wrappers
         {
             Console.WriteLine($"no games of {tierFilter.ToUpper()} tier found.\n");
         }
+        if (hideExluded == false) return;
+        else if (showExcluded == true) DisplayUnknownGames();
         if (Func.UnknownGames.Count > 0)
         {
             Console.WriteLine($"Note: {Func.UnknownGames.Count} game(s) could not be checked for compatibility and were excluded from the results.");
@@ -213,8 +228,6 @@ internal static class Func
             {
                 await Task.Delay(1000);
             }
-
-
         }
         return filteredGames;
 
@@ -227,10 +240,7 @@ internal static class Func
     /// <exception cref="ArgumentNullException">Thrown when the library is null or empty.</exception>
     public static void ValidateLibrary(List<SteamGame> library)
     {
-        if (library == null || library.Count == 0)
-        {
-            throw new ArgumentNullException($"{nameof(library)} cannot be null or empty.");
-        }
+        if (library == null || library.Count == 0) throw new ArgumentNullException(nameof(library), "cannot be null or empty.");
     }
 }
 /// <summary>
